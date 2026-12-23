@@ -1,1 +1,23 @@
-
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+def ks = new Properties()
+rootProject.file('keystore.properties').withInputStream { ks.load(it) }
+def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+android {
+  namespace 'com.misapps.blocnotas'
+  compileSdk 35
+  defaultConfig {
+    applicationId 'com.misapps.blocnotas'
+    minSdk 31
+    targetSdk 35
+    versionCode build
+    versionName "1.0.$build"
+  }
+  signingConfigs { release {
+    storeFile rootProject.file('firma.p12'); storeType 'pkcs12'
+    storePassword ks.password; keyPassword ks.password; keyAlias 'notas'
+  } }
+  buildTypes { release { signingConfig signingConfigs.release; debuggable false; minifyEnabled true
+    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  kotlinOptions { jvmTarget = '17' }
+}
