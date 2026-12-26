@@ -24,7 +24,6 @@ class MainActivity : Activity() {
     private var draft = ""
     private var after: (() -> Unit)? = null
     private val prefs by lazy { getSharedPreferences("p", MODE_PRIVATE) }
-    private val fonts = arrayOf("sans-serif", "serif", "monospace", "sans-serif-light", "sans-serif-condensed", "cursive")
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun round(c: Int) = GradientDrawable().apply { setColor(getColor(c)); cornerRadius = dp(26).toFloat() }
@@ -104,7 +103,7 @@ class MainActivity : Activity() {
     }
 
     private fun style() {
-        ed.typeface = Typeface.create(fonts[prefs.getInt("font", 0)], Typeface.NORMAL)
+        ed.typeface = face(prefs.getString("fontId", "")!!)
         ed.textSize = prefs.getInt("size", 16).toFloat()
         ed.setHorizontallyScrolling(!prefs.getBoolean("wrap", true))
         status.visibility = if (prefs.getBoolean("status", true)) View.VISIBLE else View.GONE
@@ -131,7 +130,8 @@ class MainActivity : Activity() {
                 "Seleccionar todo" to { ed.selectAll() },
                 "Hora y fecha" to { replaceSelection(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())) })
             else -> listOf(
-                "Tipo de letra…" to { choose("Tipo de letra", arrayOf("Sans", "Serif", "Monoespaciada", "Ligera", "Condensada", "Cursiva"), prefs.getInt("font", 0)) { set("font", it) } },
+                "Tipo de letra…" to { pickFont() },
+                "Importar fuente (.ttf, .otf)…" to { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3) },
                 "Tamaño de letra…" to {
                     val sizes = arrayOf("10", "12", "14", "16", "18", "20", "24", "28", "32", "40", "48")
                     choose("Tamaño", sizes, sizes.indexOf(prefs.getInt("size", 16).toString())) { set("size", sizes[it].toInt()) }
@@ -165,6 +165,62 @@ class MainActivity : Activity() {
         ed.requestFocus(); ed.setSelection(p); refresh()
     }
 
+    // Se cargan los archivos directamente para que la fuente del teléfono no sustituya la elegida
+    private fun face(id: String): Typeface {
+        if (id.isEmpty()) return Typeface.DEFAULT
+        val parts = id.split("|")
+        return runCatching {
+            val b = Typeface.Builder(File(parts[0]))
+            if (parts.size > 1) b.setFontVariationSettings(parts[1])
+            b.build()
+        }.getOrNull() ?: Typeface.DEFAULT
+    }
+
+    private fun fontList(): List<Pair<String, String>> {
+        val list = mutableListOf("Predeterminada del sistema" to "")
+        fun add(label: String, file: String, axes: String = "") {
+            if (File(file).exists()) list.add(label to if (axes.isEmpty()) file else "$file|$axes")
+        }
+        val sys = "/system/fonts/"
+        add("Sans (Roboto)", sys + "Roboto-Regular.ttf")
+        add("Serif", sys + "NotoSerif-Regular.ttf")
+        add("Monoespaciada", sys + "DroidSansMono.ttf")
+        add("Ligera", sys + "Roboto-Regular.ttf", "'wght' 300")
+        add("Condensada", sys + "Roboto-Regular.ttf", "'wdth' 75")
+        add("Cursiva", sys + "DancingScript-Regular.ttf")
+        File(filesDir, "fonts").listFiles()?.forEach { add("Importada: " + it.nameWithoutExtension, it.path) }
+        android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { it.file }.distinct()
+            .filter { f -> val n = f.name
+                (!n.startsWith("Noto") || n.startsWith("NotoSerif-")) && listOf("Emoji", "Symbol", "Clock", "Italic").none { it in n } }
+            .sortedBy { it.name }
+            .forEach { add(it.nameWithoutExtension.removeSuffix("-Regular"), it.path) }
+        return list
+    }
+
+    private fun pickFont() {
+        val list = fontList()
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, list.map { it.first }) {
+            override fun getView(i: Int, v: View?, p: ViewGroup): View =
+                (super.getView(i, v, p) as TextView).apply { typeface = face(list[i].second) }
+        }
+        val current = list.indexOfFirst { it.second == prefs.getString("fontId", "") }
+        AlertDialog.Builder(this).setTitle("Tipo de letra").setSingleChoiceItems(adapter, current) { d, i ->
+            prefs.edit().putString("fontId", list[i].second).apply(); style(); d.dismiss()
+        }.show()
+    }
+
+    private fun importFont(u: Uri) {
+        runCatching {
+            val n = contentResolver.query(u, null, null, null, null)!!.use {
+                it.moveToFirst(); it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) }
+            require(n.endsWith(".ttf", true) || n.endsWith(".otf", true))
+            val f = File(File(filesDir, "fonts").apply { mkdirs() }, File(n).name)
+            contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+            Typeface.Builder(f).build()!!
+            prefs.edit().putString("fontId", f.path).apply(); style()
+        }.onFailure { toast("No es una fuente .ttf u .otf válida") }
+    }
+
     private fun choose(t: String, items: Array<String>, sel: Int, ok: (Int) -> Unit) {
         AlertDialog.Builder(this).setTitle(t).setSingleChoiceItems(items, sel) { d, i -> ok(i); d.dismiss() }.show()
     }
@@ -195,6 +251,7 @@ class MainActivity : Activity() {
         val u = data?.data
         if (res != RESULT_OK || u == null) { after = null; return }
         runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        if (req == 3) return importFont(u)
         if (req == 1) load(u) else write(u)
     }
 
