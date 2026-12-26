@@ -1,0 +1,6 @@
+<resources>
+ <color name="icbg">@android:color/system_accent1_600</color>
+ <color name="icpaper">@android:color/system_accent1_10</color>
+ <color name="icink">@android:color/system_accent1_500</color>
+ <color name="icring">@android:color/system_accent1_200</color>
+</resources>
