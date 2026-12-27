@@ -27,14 +27,14 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("p", MODE_PRIVATE) }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun round(c: Int) = GradientDrawable().apply { setColor(getColor(c)); cornerRadius = dp(26).toFloat() }
+    private fun round(c: Int) = GradientDrawable().apply { setColor(getColor(c)); cornerRadius = dp(8).toFloat() }
     private fun text(size: Float) = TextView(this).apply { textSize = size; setTextColor(getColor(R.color.fg)); setPadding(dp(24), dp(4), dp(24), dp(4)) }
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        header = text(30f).apply { setPadding(dp(24), dp(32), dp(24), dp(16)); maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }
+        header = text(18f).apply { setPadding(dp(12), dp(6), dp(12), dp(2)); maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }
         ed = object : EditText(this) {
             override fun onSelectionChanged(a: Int, b: Int) {
                 super.onSelectionChanged(a, b)
@@ -51,17 +51,17 @@ class MainActivity : Activity() {
             bar.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = name; isAllCaps = false; setTextColor(getColor(R.color.accent))
                 setOnClickListener { menu(it, name) }
-            }, LinearLayout.LayoutParams(0, dp(56), 1f))
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
         fun lp(h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(-1, h, weight).apply { setMargins(dp(10), 0, dp(10), dp(4)) }
-        root.addView(header, lp(-2)); ed.isVerticalScrollBarEnabled = false
+        root.addView(header, lp(-2)); root.addView(bar, lp(-2)); ed.isVerticalScrollBarEnabled = false
         ed.setPadding(dp(20), dp(18), dp(24), dp(18))
         val thumb = ScrollThumb(this, ed)
         ed.setOnScrollChangeListener { _, _, _, _, _ -> thumb.poke() }
         val frame = FrameLayout(this)
         frame.addView(ed, FrameLayout.LayoutParams(-1, -1))
         frame.addView(thumb, FrameLayout.LayoutParams(dp(22), -1, Gravity.END))
-        root.addView(frame, lp(0, 1f)); root.addView(status, lp(-2)); root.addView(bar, lp(-2))
+        root.addView(frame, lp(0, 1f)); root.addView(status, lp(-2))
         root.setOnApplyWindowInsetsListener { v, i ->
             val x = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
             v.setPadding(x.left, x.top, x.right, x.bottom); i
