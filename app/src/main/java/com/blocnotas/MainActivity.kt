@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var uri: Uri? = null
     private var dirty = false
+    private var ansi = false
     private var ready = false
     private var draft = ""
     private var after: (() -> Unit)? = null
@@ -53,7 +54,14 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, dp(56), 1f))
         }
         fun lp(h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(-1, h, weight).apply { setMargins(dp(10), 0, dp(10), dp(4)) }
-        root.addView(header, lp(-2)); root.addView(ed, lp(0, 1f)); root.addView(status, lp(-2)); root.addView(bar, lp(-2))
+        root.addView(header, lp(-2)); ed.isVerticalScrollBarEnabled = false
+        ed.setPadding(dp(20), dp(18), dp(24), dp(18))
+        val thumb = ScrollThumb(this, ed)
+        ed.setOnScrollChangeListener { _, _, _, _, _ -> thumb.poke() }
+        val frame = FrameLayout(this)
+        frame.addView(ed, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(thumb, FrameLayout.LayoutParams(dp(22), -1, Gravity.END))
+        root.addView(frame, lp(0, 1f)); root.addView(status, lp(-2)); root.addView(bar, lp(-2))
         root.setOnApplyWindowInsetsListener { v, i ->
             val x = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
             v.setPadding(x.left, x.top, x.right, x.bottom); i
@@ -65,7 +73,7 @@ class MainActivity : Activity() {
             uri = s.getString("uri")?.let(Uri::parse)
             val f = File(filesDir, draft)
             if (f.exists()) ed.setText(f.readText())
-            dirty = s.getBoolean("dirty")
+            dirty = s.getBoolean("dirty"); ansi = s.getBoolean("ansi")
         }
         ed.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
@@ -79,7 +87,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(o: Bundle) {
         super.onSaveInstanceState(o)
         File(filesDir, draft).writeText(ed.text.toString())
-        o.putString("draft", draft); o.putString("uri", uri?.toString()); o.putBoolean("dirty", dirty)
+        o.putString("draft", draft); o.putString("uri", uri?.toString()); o.putBoolean("dirty", dirty); o.putBoolean("ansi", ansi)
     }
 
     override fun onDestroy() { if (isFinishing) File(filesDir, draft).delete(); super.onDestroy() }
@@ -99,7 +107,7 @@ class MainActivity : Activity() {
         if (shownName.isEmpty() || shownUri != uri) { shownName = name(); shownUri = uri }
         header.text = (if (dirty) "• " else "") + shownName
         val before = ed.text.substring(0, ed.selectionStart.coerceAtLeast(0))
-        status.text = "Lín. ${before.count { it == '\n' } + 1}, col. ${before.length - before.lastIndexOf('\n')}  ·  ${ed.length()} caracteres  ·  UTF-8"
+        status.text = "Lín. ${before.count { it == '\n' } + 1}, col. ${before.length - before.lastIndexOf('\n')}  ·  ${ed.length()} caracteres  ·  ${if (ansi) "ANSI" else "UTF-8"}"
     }
 
     private fun style() {
@@ -113,7 +121,7 @@ class MainActivity : Activity() {
         if (which == "+ Ventana") return newWindow()
         val items: List<Pair<String, () -> Unit>> = when (which) {
             "Archivo" -> listOf(
-                "Nuevo" to { confirm { ed.setText(""); uri = null; dirty = false; refresh() } },
+                "Nuevo" to { confirm { ed.setText(""); uri = null; dirty = false; ansi = false; refresh() } },
                 "Nueva ventana" to { newWindow() },
                 "Abrir…" to { confirm { open() } },
                 "Guardar" to { save() },
@@ -244,7 +252,7 @@ class MainActivity : Activity() {
 
     private fun open() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1)
     private fun saveAs() = startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-        .setType("text/plain").putExtra(Intent.EXTRA_TITLE, if (uri == null) "Sin título.txt" else name()), 2)
+        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, if (uri == null) "Sin título.txt" else name()), 2)
     private fun save() { uri?.let { write(it) } ?: saveAs() }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -259,7 +267,10 @@ class MainActivity : Activity() {
         runCatching {
             val bytes = contentResolver.openInputStream(u)!!.use { it.readNBytesCompat(2_000_001) }
             require(bytes.size <= 2_000_000 && 0.toByte() !in bytes)
-            ed.setText(bytes.toString(Charsets.UTF_8))
+            // Muchos subtítulos .srt vienen en ANSI (Windows-1252) y no en UTF-8
+            val old = runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)) }.isFailure
+            ed.setText(String(bytes, if (old) charset("windows-1252") else Charsets.UTF_8))
+            ansi = old
             uri = u; dirty = false; refresh()
         }.onFailure { toast("No se pudo abrir (solo texto de hasta 2 MB)") }
     }
@@ -273,7 +284,10 @@ class MainActivity : Activity() {
 
     private fun write(u: Uri) {
         runCatching {
-            contentResolver.openOutputStream(u, "wt")!!.use { it.write(ed.text.toString().toByteArray()) }
+            val t = ed.text.toString()
+            if (ansi && !charset("windows-1252").newEncoder().canEncode(t)) ansi = false
+            val out = t.toByteArray(if (ansi) charset("windows-1252") else Charsets.UTF_8)
+            contentResolver.openOutputStream(u, "wt")!!.use { it.write(out) }
             uri = u; dirty = false; shownName = ""; refresh(); toast("Guardado")
             after?.invoke()
         }.onFailure { toast("No se pudo guardar; usa Guardar como") }
